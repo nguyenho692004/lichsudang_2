@@ -46,6 +46,12 @@ const ABC = ['A', 'B', 'C', 'D'];
 const SIZE = 50;
 const CHS = [1, 2, 3].map(c => DATA.filter(x => x.c === c));
 const TOP150 = CHS.flatMap(qs => qs.slice(0, SIZE));
+const sortKey = s => s.replace(/^[^0-9A-Za-zÀ-ỹ]+/, '');
+const ABC150 = [...TOP150].sort((a, b) => sortKey(a.q).localeCompare(sortKey(b.q), 'vi'));
+const GROUPS = [
+  ...CHS.map((qs, i) => ({ name: `Chương ${i + 1}`, qs })),
+  { name: 'Học "ABC"', qs: ABC150, abc: true },
+];
 const app = document.getElementById('app');
 
 const el = (tag, cls, text, fn) => {
@@ -69,35 +75,37 @@ const shuffle = arr => {
   return a;
 };
 
-let S = { ch: 0, label: '', list: [], idx: 0, wrong: [], answered: false, picks: [] };
+let S = {};
 
 function showMenu() {
   const title = el('h1');
   title.append('Trắc nghiệm ', el('span', 'hl', 'Lịch sử Đảng'));
   const g = el('div', 'grid');
-  CHS.forEach((qs, i) => g.append(el('button', 'btn', `Chương ${i + 1} (${qs.length} câu — ${Math.ceil(qs.length / SIZE)} bài)`, () => showLessons(i + 1))));
+  GROUPS.forEach((grp, gi) => g.append(el('button', 'btn', `${grp.name} (${grp.qs.length} câu — ${Math.ceil(grp.qs.length / SIZE)} ${grp.abc ? 'phần' : 'bài'})`, () => showLessons(gi))));
   [
-    ['Kiểm tra ngẫu nhiên (50/150 câu — 50 câu đầu mỗi chương)', TOP150, 'Kiểm tra 50/150'],
-    ['Kiểm tra ngẫu nhiên (50/700 câu)', DATA, 'Kiểm tra 50/700'],
-  ].forEach(([txt, pool, lbl]) => {
-    const b = el('button', '', txt, () => startExam(pool, lbl));
+    ['Kiểm tra "ABC" (150 câu theo thứ tự A–Z)', () => ABC150, 'Kiểm tra "ABC"'],
+    ['Kiểm tra ngẫu nhiên (50/150 câu — 50 câu đầu mỗi chương)', () => shuffle(TOP150).slice(0, SIZE), 'Kiểm tra 50/150'],
+    ['Kiểm tra ngẫu nhiên (50/700 câu)', () => shuffle(DATA).slice(0, SIZE), 'Kiểm tra 50/700'],
+  ].forEach(([txt, makeList, lbl]) => {
+    const b = el('button', '', txt, () => startExam(makeList(), lbl));
     b.style.textAlign = 'center';
     g.append(b);
   });
   app.replaceChildren(title, g);
 }
 
-function showLessons(c) {
-  const qs = CHS[c - 1], g = el('div', 'grid');
+function showLessons(gi) {
+  const grp = GROUPS[gi], qs = grp.qs, unit = grp.abc ? 'Phần' : 'Bài', g = el('div', 'grid');
   for (let i = 0, k = 1; i < qs.length; i += SIZE, k++) {
     const part = qs.slice(i, i + SIZE);
-    g.append(el('button', 'btn', `Bài ${k} (Câu ${i + 1}–${i + part.length})`, () => startChapter(c, part, `Chương ${c} · Bài ${k}`)));
+    const az = grp.abc ? ` · ${sortKey(part[0].q)[0].toUpperCase()}–${sortKey(part[part.length - 1].q)[0].toUpperCase()}` : '';
+    g.append(el('button', 'btn', `${unit} ${k} (Câu ${i + 1}–${i + part.length}${az})`, () => startChapter(gi, part, `${grp.name} · ${unit} ${k}`)));
   }
-  app.replaceChildren(bar(el('h2', '', `Chương ${c} (${qs.length} câu)`), '← Menu', showMenu), g);
+  app.replaceChildren(bar(el('h2', '', `${grp.name} (${qs.length} câu)`), '← Menu', showMenu), g);
 }
 
 function startChapter(c, list, label) {
-  S = { ch: c, label, list, idx: 0, wrong: [], answered: false, picks: [] };
+  S = { ch: c, label, list, idx: 0, wrong: [], answered: false };
   renderChapter();
 }
 
@@ -123,7 +131,7 @@ function renderChapter() {
   S.answered = false;
   const row = el('div', 'row');
   row.append(next);
-  app.replaceChildren(bar(el('span', '', `${S.label} — Câu ${S.idx + 1}/${S.list.length}`), '← Chọn bài', () => showLessons(S.ch)), el('p', 'q', q.q), opts, msg, row);
+  app.replaceChildren(bar(el('span', '', `${S.label} — Câu ${S.idx + 1}/${S.list.length}`), GROUPS[S.ch].abc ? '← Chọn phần' : '← Chọn bài', () => showLessons(S.ch)), el('p', 'q', q.q), opts, msg, row);
 }
 
 function renderChapterDone() {
@@ -131,12 +139,12 @@ function renderChapterDone() {
   const base = S.label.replace(/^Làm lại câu sai — /, '');
   const row = el('div', 'row');
   if (S.wrong.length) row.append(el('button', 'btn', `Làm lại các câu sai (${S.wrong.length} câu)`, () => startChapter(S.ch, S.wrong, `Làm lại câu sai — ${base}`)));
-  row.append(el('button', '', 'Chọn bài khác', () => showLessons(S.ch)), el('button', '', 'Về Menu', showMenu));
+  row.append(el('button', '', GROUPS[S.ch].abc ? 'Chọn phần khác' : 'Chọn bài khác', () => showLessons(S.ch)), el('button', '', 'Về Menu', showMenu));
   app.replaceChildren(el('h2', '', `Hoàn thành ${S.label}`), el('p', 'score', `Đúng: ${ok} / ${S.list.length} câu`), row);
 }
 
-function startExam(pool, label) {
-  S = { ch: 0, label, list: shuffle(pool).slice(0, SIZE), idx: 0, wrong: [], answered: false, picks: Array(SIZE).fill(-1) };
+function startExam(list, label) {
+  S = { label, list, idx: 0, picks: Array(list.length).fill(-1) };
   renderExam();
 }
 
@@ -155,7 +163,7 @@ function renderExam() {
 
   const row = el('div', 'row');
   row.append(prev, next, sub);
-  app.replaceChildren(bar(el('span', '', `${S.label} — Câu ${S.idx + 1}/${SIZE} (Đã chọn ${done}/${SIZE})`), '← Menu', showMenu), el('p', 'q', q.q), opts, row);
+  app.replaceChildren(bar(el('span', '', `${S.label} — Câu ${S.idx + 1}/${S.list.length} (Đã chọn ${done}/${S.list.length})`), '← Menu', showMenu), el('p', 'q', q.q), opts, row);
 }
 
 function renderExamResult() {
